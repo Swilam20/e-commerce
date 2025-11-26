@@ -198,14 +198,14 @@ HAVING
 
 ``` sql
 CREATE TABLE CUSTOMER_ORDERS (
-    customer_id INT,
+    customer_id INT NOT NULL,
     order_id INT,
     first_name VARCHAR(50) NOT NULL,
     last_name VARCHAR(50) NOT NULL,
     email VARCHAR(100) NOT NULL,
     order_date DATE NOT NULL,
     total_amount DECIMAL(10,2) NOT NULL,
-    PRIMARY KEY (customer_id, order_id)
+    PRIMARY KEY (order_id)
 );
 ```
 ### Trigger Definition
