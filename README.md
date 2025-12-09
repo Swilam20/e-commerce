@@ -156,7 +156,7 @@ GROUP BY
 
 ```
 
-### SQL query to generate a daily report of the total revenue for a specific date.
+### SQL query to generate a monthly report of the top-selling products in a given month.
 
 ``` sql
 SELECT 
@@ -190,6 +190,33 @@ HAVING
     SUM(o.total_amount) > 500;
 ```
 
+### SQL Query to search for all products with the word "camera" in either the product name or description
+```sql
+SELECT p.product_id, p.name
+FROM Products P
+WHERE P.name like '%camera%' OR P.description like '%camera%'
+```
+
+### SQL Query to suggest popular products in the same category for the same customer, excluding the Purchsed product from the recommendations
+```sql
+WITH Customer_Product AS (
+    SELECT DISTINCT P.product_id
+    FROM Products P 
+    INNER JOIN OrderDetails OD ON P.product_id = OD.product_id
+    INNER JOIN Orders O ON O.order_id = OD.order_id
+    WHERE O.customer_id = :customer_id 
+      AND P.category_id = :category_id
+)
+SELECT P.category_id, P.product_id, P.name, SUM(OD.quantity) AS sold_quantity
+FROM Products P 
+INNER JOIN OrderDetails OD ON P.product_id = OD.product_id
+LEFT JOIN Customer_Product CP ON P.product_id = CP.product_id 
+WHERE P.category_id = :category_id
+  AND CP.product_id IS NULL  
+GROUP BY P.category_id, P.product_id, P.name
+ORDER BY sold_quantity DESC
+LIMIT 10;
+```
 ## Denormalization mechanism on customer and orders entities
 
 - Since the Orders table rarely changes per customer, data redundancy is not a major concern. For reporting purposes, we can combine the Customer and Orders tables into a single CUSTOMER_ORDERS table, reducing join operations and improving query performance. A trigger is created to automatically insert new order data into this table, ensuring it stays up-to-date.
