@@ -270,3 +270,53 @@ DELIMITER ;
 
 ```
 
+##  Query Optimization (MySQL – InnoDB)
+
+This document summarizes multiple query optimization experiments executed on large datasets using **MySQL InnoDB**.
+
+###  Index Visibility (Testing Technique)
+
+InnoDB automatically creates indexes on foreign keys.  
+To accurately measure index impact, **Invisible Indexes** were used instead of dropping indexes:
+
+```sql
+ALTER TABLE tbl_name ALTER INDEX idx_name INVISIBLE;
+ALTER TABLE tbl_name ALTER INDEX idx_name VISIBLE;
+```
+###  Dataset Size
+
+| Table         | Rows        |
+|--------------|-------------|
+| CATEGORY      | 100,000     |
+| CUSTOMER      | 5,000,000   |
+| PRODUCT       | 5,000,000   |
+| ORDERS        | 20,000,000  |
+| ORDER_DETAILS | 50,000,000  |
+
+
+
+| #  | Query                                                                                                                                                                                                                                                                                                                      | Execution Time (Before) | Optimization Technique                                                | Query Rewrite | Execution Time (After) |
+| -- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------- | --------------------------------------------------------------------- | ------------- | ---------------------- |
+| 1  | <code>SELECT c.category_id, COUNT(p.product_id)<br>FROM CATEGORY c<br>JOIN PRODUCT p<br>ON c.category_id = p.category_id<br>GROUP BY c.category_id;</code>                                                                                                                                                                 | 2281 ms                 | Add index on FK <code>PRODUCT(category_id)</code>                     | N/A           | **661 ms**             |
+| 2  | <code>SELECT CONCAT(c.first_name,'_',c.last_name), c.customer_id, a.total_spending<br>FROM CUSTOMER c<br>JOIN (<br>  SELECT customer_id, SUM(total_amount) AS total_spending<br>  FROM ORDERS<br>  GROUP BY customer_id<br>  ORDER BY total_spending DESC<br>  LIMIT 10<br>) a<br>ON a.customer_id = c.customer_id;</code> | 20850 ms                | Add index on FK <code>ORDERS(customer_id)</code>                      | N/A           | **17777 ms**           |
+| 3  | <code>SELECT c.customer_id, CONCAT(c.first_name,'_',c.last_name), c.email, r.order_date<br>FROM CUSTOMER c<br>JOIN (<br>  SELECT customer_id, order_date<br>  FROM ORDERS<br>  ORDER BY order_date<br>  LIMIT 10000<br>) r<br>ON c.customer_id = r.customer_id;</code>                                                     | 2067 ms                 | Index on <code>ORDERS(order_date)</code>                              | N/A           | **30 ms**              |
+| 4  | <code>SELECT product_id, stock_quantity<br>FROM PRODUCT<br>WHERE stock_quantity < 10;</code>                                                                                                                                                                                                                               | 526 ms                  | Index on <code>PRODUCT(stock_quantity)</code>                         | N/A           | **27 ms**              |
+| 5  |<code>SELECT p.category_id, SUM(od.quantity * od.unit_price) AS revenue<br>FROM ORDER_DETAILS od<br>JOIN PRODUCT p<br>ON p.product_id = od.product_id<br>GROUP BY p.category_id;</code>                                                   | 82573 ms                | Index on <code>PRODUCT(category_id)</code> + reduce intermediate rows |  <code>SELECT p.category_id, SUM(agg.revenue)<br>FROM PRODUCT p<br>JOIN (<br>  SELECT product_id, SUM(quantity * unit_price) AS revenue<br>  FROM ORDER_DETAILS<br>  GROUP BY product_id<br>) agg<br>ON p.product_id = agg.product_id<br>GROUP BY p.category_id;</code>           | **55307 ms**           |
+
+
+### Key Observations
+
+- **Indexes significantly improve `GROUP BY` performance**  
+  Indexes on grouping columns reduce full table scans and allow MySQL to perform grouping using indexed access paths, especially when the index matches the `GROUP BY` order.
+
+- **Invisible indexes are ideal for controlled performance testing**  
+  They allow testing query plans with and without specific indexes **without dropping them**, enabling safe experimentation in production-like environments.
+
+- **Query rewrites often deliver greater performance gains than indexing alone**  
+  Restructuring queries (e.g., removing unnecessary subqueries, reducing intermediate result sets) can outperform indexing by lowering logical work and memory usage.
+
+- **Early aggregation dramatically reduces join cost on large datasets**  
+  Aggregating data before joining large tables minimizes the number of rows participating in joins, which significantly reduces CPU, memory, and temporary table usage.
+
+- **Always validate optimizations using `EXPLAIN ANALYZE`**  
+  Execution time alone is insufficient. `EXPLAIN ANALYZE` reveals actual row counts, join strategies, and execution paths, helping confirm whether an optimization is truly effective.
